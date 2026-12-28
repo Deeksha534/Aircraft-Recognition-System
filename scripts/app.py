@@ -6,6 +6,8 @@ import os
 import sys
 import time
 import json
+import html
+
 
 # Ensure scripts directory is in sys.path for local module resolution
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -384,26 +386,34 @@ def section_divider(title, icon="▶"):
     """, unsafe_allow_html=True)
 
 
+def _clean_html(raw_html: str) -> str:
+    """Removes indentation and blank lines so CommonMark does not parse HTML as an indented code block."""
+    return "\n".join(line.strip() for line in raw_html.splitlines() if line.strip())
+
+
 def target_card(label, conf, index, bbox, track_id=None, det_conf=None, specs=None, movement_info=None, breaching_zones=None):
     if specs is None:
         specs = get_aircraft_specs(label)
-    display_title = specs.get("display_name", label)
-    origin = specs.get("origin", "N/A")
-    role = specs.get("role", "N/A")
+    display_title = html.escape(str(specs.get("display_name", label)))
+    origin = html.escape(str(specs.get("origin", "N/A")))
+    role = html.escape(str(specs.get("role", "N/A")))
     x1, y1, x2, y2 = bbox
     w, h = x2 - x1, y2 - y1
     conf_bar  = int(conf * 100)
     conf_color = "#c0392b" if breaching_zones else ("#7ab648" if conf > 0.7 else "#f5a623" if conf > 0.45 else "#c0392b")
-    tag_label = f"TRACK #{track_id:02d}" if track_id is not None else f"TGT {index:02d}"
+    tag_label = html.escape(f"TRACK #{track_id:02d}" if track_id is not None else f"TGT {index:02d}")
     det_html = f"<span>DET &nbsp;<span style='color:#b8aa88;'>{det_conf:.0%}</span></span>" if det_conf is not None else ""
 
     # Optional compact movement intelligence row (for Video / Live Tracking)
     movement_html = ""
     if movement_info is not None:
-        status = movement_info.get("status", "INITIALIZING")
-        status_color = "#f5a623" if status == "MOVING" else "#7ab648" if status == "STATIONARY" else "#8a9060"
-        heading_text = movement_info.get("heading", "—") if status == "MOVING" else "—"
-        speed_text = f"{movement_info.get('speed_px_sec', 0.0):.1f} px/s" if status != "INITIALIZING" else "—"
+        raw_status = movement_info.get("status", "INITIALIZING")
+        status = html.escape(str(raw_status))
+        status_color = "#f5a623" if raw_status == "MOVING" else "#7ab648" if raw_status == "STATIONARY" else "#8a9060"
+        heading_raw = movement_info.get("heading", "—") if raw_status == "MOVING" else "—"
+        heading_text = html.escape(str(heading_raw))
+        speed_raw = f"{movement_info.get('speed_px_sec', 0.0):.1f} px/s" if raw_status != "INITIALIZING" else "—"
+        speed_text = html.escape(str(speed_raw))
         movement_html = f"""
         <div style="margin-top:8px;padding-top:6px;border-top:1px dashed rgba(180,160,80,.2);
                     display:flex;justify-content:space-between;align-items:center;
@@ -417,7 +427,7 @@ def target_card(label, conf, index, bbox, track_id=None, det_conf=None, specs=No
     # Optional restricted zone breach alert badge
     breach_html = ""
     if breaching_zones:
-        breach_names = ", ".join(breaching_zones)
+        breach_names = html.escape(", ".join(str(z) for z in breaching_zones))
         breach_html = f"""
         <div style="margin-top:8px;padding:4px 8px;background:rgba(192,57,43,.25);
                     border:1px solid #c0392b;border-radius:3px;font-size:9px;color:#f0ead8;">
@@ -425,7 +435,7 @@ def target_card(label, conf, index, bbox, track_id=None, det_conf=None, specs=No
         </div>
         """
 
-    st.markdown(f"""
+    card_html = f"""
     <div style="background:#1e2416;border:1px solid rgba(180,160,80,.2);
                 border-left:3px solid {conf_color};border-radius:4px;
                 padding:12px 14px;margin-bottom:8px;
@@ -462,7 +472,8 @@ def target_card(label, conf, index, bbox, track_id=None, det_conf=None, specs=No
       {movement_html}
       {breach_html}
     </div>
-    """, unsafe_allow_html=True)
+    """
+    st.markdown(_clean_html(card_html), unsafe_allow_html=True)
 
 
 def render_fleet_movement_summary(tracked_summary: dict):
@@ -475,15 +486,18 @@ def render_fleet_movement_summary(tracked_summary: dict):
     rows_html = ""
     for tid, data in tracked_summary.items():
         specs = data.get("specs") or get_aircraft_specs(data.get("label", "Unknown"))
-        display_name = specs.get("display_name", data.get("label", "Unknown"))
+        display_name = html.escape(str(specs.get("display_name", data.get("label", "Unknown"))))
         conf = data.get("conf", 0.0)
         move = data.get("move_info") or {}
-        status = move.get("status", "INITIALIZING")
-        heading = move.get("heading", "—") if status == "MOVING" else "—"
-        speed = f"{move.get('speed_px_sec', 0.0):.1f} px/s" if status != "INITIALIZING" else "—"
-        dist = f"{move.get('total_distance_px', 0.0):.0f} px"
+        raw_status = move.get("status", "INITIALIZING")
+        status = html.escape(str(raw_status))
+        raw_heading = move.get("heading", "—") if raw_status == "MOVING" else "—"
+        heading = html.escape(str(raw_heading))
+        raw_speed = f"{move.get('speed_px_sec', 0.0):.1f} px/s" if raw_status != "INITIALIZING" else "—"
+        speed = html.escape(str(raw_speed))
+        dist = html.escape(f"{move.get('total_distance_px', 0.0):.0f} px")
 
-        status_color = "#f5a623" if status == "MOVING" else "#7ab648" if status == "STATIONARY" else "#8a9060"
+        status_color = "#f5a623" if raw_status == "MOVING" else "#7ab648" if raw_status == "STATIONARY" else "#8a9060"
 
         rows_html += f"""
         <tr style="border-bottom:1px solid rgba(180,160,80,.15);font-family:'Share Tech Mono',monospace;font-size:11px;">
@@ -501,7 +515,7 @@ def render_fleet_movement_summary(tracked_summary: dict):
         </tr>
         """
 
-    st.markdown(f"""
+    table_html = f"""
     <div style="background:#1e2416;border:1px solid rgba(180,160,80,.25);border-radius:4px;padding:14px 16px;margin-bottom:18px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
         <span style="font-family:'Share Tech Mono',monospace;font-size:9px;letter-spacing:2px;color:#6b7c45;">
@@ -530,7 +544,8 @@ def render_fleet_movement_summary(tracked_summary: dict):
         </table>
       </div>
     </div>
-    """, unsafe_allow_html=True)
+    """
+    st.markdown(_clean_html(table_html), unsafe_allow_html=True)
 
 
 def render_geofence_alerts_summary(alerts: list):
@@ -538,7 +553,7 @@ def render_geofence_alerts_summary(alerts: list):
     section_divider("RESTRICTED AIRSPACE PERIMETER BREACH INCIDENTS", icon="⚠")
 
     if not alerts:
-        st.markdown("""
+        no_alerts_html = """
         <div style="background:rgba(122,182,72,.08);border:1px solid rgba(122,182,72,.3);
                     border-left:3px solid #7ab648;border-radius:4px;padding:12px 16px;
                     margin-bottom:18px;font-family:'Share Tech Mono',monospace;">
@@ -552,10 +567,11 @@ def render_geofence_alerts_summary(alerts: list):
             Target kinematic paths did not breach any active restricted geofence sectors.
           </div>
         </div>
-        """, unsafe_allow_html=True)
+        """
+        st.markdown(_clean_html(no_alerts_html), unsafe_allow_html=True)
         return
 
-    st.markdown(f"""
+    banner_html = f"""
     <div style="background:rgba(192,57,43,.12);border:1px solid rgba(192,57,43,.4);
                 border-left:3px solid #c0392b;border-radius:4px;padding:12px 16px;
                 margin-bottom:14px;font-family:'Share Tech Mono',monospace;">
@@ -569,29 +585,39 @@ def render_geofence_alerts_summary(alerts: list):
         Target outside-to-inside transitions across restricted perimeters recorded.
       </div>
     </div>
-    """, unsafe_allow_html=True)
+    """
+    st.markdown(_clean_html(banner_html), unsafe_allow_html=True)
 
     rows_html = ""
     for idx, alert in enumerate(alerts, 1):
         pos_str = f"({alert.position[0]}, {alert.position[1]}) px" if hasattr(alert, "position") else "—"
+        safe_idx = f"#{idx:02d}"
+        safe_track_id = f"TRACK #{alert.track_id:02d}"
+        safe_label = html.escape(str(alert.label))
+        safe_zone = html.escape(str(alert.zone_name))
+        safe_event = html.escape(str(alert.event_type))
+        safe_frame = f"F:{alert.frame_idx:04d}"
+        safe_time = html.escape(str(alert.timestamp))
+        safe_pos = html.escape(str(pos_str))
+
         rows_html += f"""
         <tr style="border-bottom:1px solid rgba(180,160,80,.15);font-family:'Share Tech Mono',monospace;font-size:11px;">
-          <td style="padding:8px 10px;color:#b8aa88;">#{idx:02d}</td>
-          <td style="padding:8px 10px;color:#d4840a;font-weight:600;">TRACK #{alert.track_id:02d}</td>
-          <td style="padding:8px 10px;color:#f0ead8;font-family:'Barlow Condensed',sans-serif;font-size:14px;font-weight:600;">{alert.label}</td>
-          <td style="padding:8px 10px;color:#e07060;font-weight:600;">{alert.zone_name}</td>
+          <td style="padding:8px 10px;color:#b8aa88;">{safe_idx}</td>
+          <td style="padding:8px 10px;color:#d4840a;font-weight:600;">{safe_track_id}</td>
+          <td style="padding:8px 10px;color:#f0ead8;font-family:'Barlow Condensed',sans-serif;font-size:14px;font-weight:600;">{safe_label}</td>
+          <td style="padding:8px 10px;color:#e07060;font-weight:600;">{safe_zone}</td>
           <td style="padding:8px 10px;">
             <span style="background:rgba(192,57,43,.25);border:1px solid #c0392b;color:#f5a623;padding:2px 8px;border-radius:3px;font-size:9px;letter-spacing:1px;font-weight:700;">
-              {alert.event_type}
+              {safe_event}
             </span>
           </td>
-          <td style="padding:8px 10px;color:#b8aa88;">F:{alert.frame_idx:04d}</td>
-          <td style="padding:8px 10px;color:#7ab648;">{alert.timestamp}</td>
-          <td style="padding:8px 10px;color:#8a9060;">{pos_str}</td>
+          <td style="padding:8px 10px;color:#b8aa88;">{safe_frame}</td>
+          <td style="padding:8px 10px;color:#7ab648;">{safe_time}</td>
+          <td style="padding:8px 10px;color:#8a9060;">{safe_pos}</td>
         </tr>
         """
 
-    st.markdown(f"""
+    table_html = f"""
     <div style="background:#1e2416;border:1px solid rgba(180,160,80,.25);border-radius:4px;padding:14px 16px;margin-bottom:18px;">
       <div style="overflow-x:auto;">
         <table style="width:100%;border-collapse:collapse;text-align:left;">
@@ -613,7 +639,8 @@ def render_geofence_alerts_summary(alerts: list):
         </table>
       </div>
     </div>
-    """, unsafe_allow_html=True)
+    """
+    st.markdown(_clean_html(table_html), unsafe_allow_html=True)
 
 
 def render_intelligence_dossier(specs: dict, title_prefix: str = ""):
@@ -765,13 +792,23 @@ def load_models():
     return detector, classifier
 
 
-def classify_crop(crop, classifier):
+def classify_crop(crop, classifier, min_conf=0.35):
+    """Classifies an aircraft crop into one of the 11 classes.
+    If the crop is invalid or the maximum prediction confidence is below min_conf,
+    returns ('Unknown', conf) to prevent inventing classifications for uncertain crops.
+    """
+    if crop is None or crop.size == 0 or crop.shape[0] < 12 or crop.shape[1] < 12:
+        return "Unknown", 0.0
     resized = cv2.resize(crop, (224, 224))
     arr     = image.img_to_array(resized) / 255.0
     arr     = np.expand_dims(arr, axis=0)
     preds   = classifier.predict(arr, verbose=False)[0]
     idx     = int(np.argmax(preds))
-    return CLASS_NAMES[idx], float(preds[idx])
+    conf    = float(preds[idx])
+    if conf < min_conf:
+        return "Unknown", conf
+    return CLASS_NAMES[idx], conf
+
 
 
 # ─────────────────────────────────────────────
@@ -795,7 +832,13 @@ with st.sidebar:
     </div>
     """, unsafe_allow_html=True)
 
-    mode = st.radio("MODE", ["IMAGE", "VIDEO", "LIVE CAMERA"], label_visibility="collapsed")
+    nav_default = 0
+    if "mode" in st.query_params:
+        qp = str(st.query_params["mode"]).upper()
+        if qp in ["IMAGE", "VIDEO", "LIVE CAMERA"]:
+            nav_default = ["IMAGE", "VIDEO", "LIVE CAMERA"].index(qp)
+
+    mode = st.radio("MODE", ["IMAGE", "VIDEO", "LIVE CAMERA"], index=nav_default, label_visibility="collapsed", key="app_nav_mode")
 
     st.markdown("<hr>", unsafe_allow_html=True)
 
@@ -875,36 +918,55 @@ if mode == "IMAGE":
                 results = detector(img, conf=conf_thresh, iou=iou_thresh, verbose=False)[0]
 
                 detected = []
-                for box in results.boxes.xyxy:
-                    x1, y1, x2, y2 = map(int, box)
-                    crop = img[y1:y2, x1:x2]
-                    if crop.size == 0:
-                        continue
-                    label, conf = classify_crop(crop, classifier)
-                    specs = get_aircraft_specs(label)
-                    detected.append((label, conf, (x1, y1, x2, y2), specs))
+                if results.boxes is not None and len(results.boxes) > 0:
+                    boxes = results.boxes.xyxy.cpu().numpy()
+                    det_confs = results.boxes.conf.cpu().numpy() if results.boxes.conf is not None else [1.0] * len(boxes)
+                    det_classes = results.boxes.cls.int().cpu().tolist() if results.boxes.cls is not None else [0] * len(boxes)
 
-                    # Bounding box — tactical amber
-                    cv2.rectangle(img, (x1,y1), (x2,y2), (10,132,212), 2)
-                    # Corner brackets
-                    L = 16
-                    for (px,py,dx,dy) in [(x1,y1,1,1),(x2,y1,-1,1),(x1,y2,1,-1),(x2,y2,-1,-1)]:
-                        cv2.line(img,(px,py),(px+dx*L,py),(10,132,212),2)
-                        cv2.line(img,(px,py),(px,py+dy*L),(10,132,212),2)
-                    # Label banner with high-contrast tactical styling and boundary safety
-                    H_img, W_img = img.shape[:2]
-                    txt = f"{label} | {conf:.0%}"
-                    (tw, th), _ = cv2.getTextSize(txt, cv2.FONT_HERSHEY_SIMPLEX, 0.60, 2)
-                    bw, bh = tw + 16, th + 12
-                    by1 = y1 - bh if y1 - bh >= 0 else y1
-                    by2 = by1 + bh
-                    bx1 = max(0, min(x1, W_img - bw))
-                    bx2 = min(W_img, bx1 + bw)
-                    ty = by2 - 6 if y1 - bh >= 0 else by1 + th + 6
-                    cv2.rectangle(img, (bx1, by1), (bx2, by2), (46, 76, 28), -1)
-                    cv2.rectangle(img, (bx1, by1), (bx2, by2), (10, 132, 212), 1)
-                    cv2.putText(img, txt, (bx1 + 8, ty),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.60, (240, 234, 216), 2, cv2.LINE_AA)
+                    for box, d_conf, cls_id in zip(boxes, det_confs, det_classes):
+                        cls_name = detector.names.get(cls_id, "").lower()
+                        if cls_name not in ["aircraft", "airplane"] and cls_id != 0:
+                            continue
+                        if float(d_conf) < conf_thresh:
+                            continue
+                        x1, y1, x2, y2 = map(int, box)
+                        crop = img[y1:y2, x1:x2]
+                        if crop.size == 0 or crop.shape[0] < 12 or crop.shape[1] < 12:
+                            continue
+                        label, conf = classify_crop(crop, classifier, min_conf=conf_thresh)
+                        if label == "Unknown":
+                            continue
+                        specs = get_aircraft_specs(label)
+                        detected.append((label, conf, (x1, y1, x2, y2), specs))
+
+                    for label, conf, (x1, y1, x2, y2), specs in detected:
+                        # Bounding box — tactical amber
+                        cv2.rectangle(img, (x1, y1), (x2, y2), (10, 132, 212), 2)
+                        # Corner brackets
+                        L = 16
+                        for (px, py, dx, dy) in [(x1, y1, 1, 1), (x2, y1, -1, 1), (x1, y2, 1, -1), (x2, y2, -1, -1)]:
+                            cv2.line(img, (px, py), (px + dx * L, py), (10, 132, 212), 2)
+                            cv2.line(img, (px, py), (px, py + dy * L), (10, 132, 212), 2)
+                        # Label banner with high-contrast tactical styling and boundary safety
+                        H_img, W_img = img.shape[:2]
+                        txt = f"{label} | {conf:.0%}"
+                        (tw, th), _ = cv2.getTextSize(txt, cv2.FONT_HERSHEY_SIMPLEX, 0.60, 2)
+                        bw, bh = tw + 16, th + 12
+                        by1 = y1 - bh if y1 - bh >= 0 else y1
+                        by2 = by1 + bh
+                        bx1 = max(0, min(x1, W_img - bw))
+                        bx2 = min(W_img, bx1 + bw)
+                        ty = by2 - 6 if y1 - bh >= 0 else by1 + th + 6
+                        cv2.rectangle(img, (bx1, by1), (bx2, by2), (46, 76, 28), -1)
+                        cv2.rectangle(img, (bx1, by1), (bx2, by2), (10, 132, 212), 1)
+                        cv2.putText(img, txt, (bx1 + 8, ty),
+                                    cv2.FONT_HERSHEY_SIMPLEX, 0.60, (240, 234, 216), 2, cv2.LINE_AA)
+
+                if not detected:
+                    H_img = img.shape[0]
+                    cv2.putText(img, "STANDBY · NO AIRCRAFT DETECTED",
+                                (16, H_img - 20), cv2.FONT_HERSHEY_SIMPLEX,
+                                0.55, (100, 140, 90), 1, cv2.LINE_AA)
 
                 st.session_state.detections_total += len(detected)
                 st.session_state.frames_processed += 1
@@ -1036,18 +1098,28 @@ elif mode == "VIDEO":
             if results.boxes is not None and len(results.boxes) > 0:
                 boxes = results.boxes.xyxy.cpu().numpy()
                 det_confs = results.boxes.conf.cpu().numpy() if results.boxes.conf is not None else [1.0] * len(boxes)
+                det_classes = results.boxes.cls.int().cpu().tolist() if results.boxes.cls is not None else [0] * len(boxes)
                 track_ids = results.boxes.id.int().cpu().tolist() if results.boxes.id is not None else list(range(1, len(boxes) + 1))
 
-                for box, d_conf, tid in zip(boxes, det_confs, track_ids):
+                for box, d_conf, cls_id, tid in zip(boxes, det_confs, det_classes, track_ids):
+                    cls_name = detector.names.get(cls_id, "").lower()
+                    if cls_name not in ["aircraft", "airplane"] and cls_id != 0:
+                        continue
+                    if float(d_conf) < conf_thresh:
+                        continue
+
                     x1, y1, x2, y2 = map(int, box)
                     x1, y1 = max(0, x1), max(0, y1)
                     x2, y2 = min(width - 1, x2), min(height - 1, y2)
                     crop = frame[y1:y2, x1:x2]
-                    if crop.size == 0:
+                    if crop.size == 0 or crop.shape[0] < 12 or crop.shape[1] < 12:
                         continue
 
                     # Fine-grained CNN Classification
-                    label, c_conf = classify_crop(crop, classifier)
+                    label, c_conf = classify_crop(crop, classifier, min_conf=conf_thresh)
+                    if label == "Unknown":
+                        continue
+
                     track_state = tracker.update_track(
                         tid, (x1, y1, x2, y2), label, c_conf, float(d_conf), frame_id
                     )
@@ -1059,17 +1131,18 @@ elif mode == "VIDEO":
                     track_specs = get_aircraft_specs(display_label)
 
                     # Geofencing entry evaluation (using tracked bounding box center)
-                    cx = int((x1 + x2) / 2)
-                    cy = int((y1 + y2) / 2)
-                    new_alerts = geofence_mgr.update_track(
-                        track_id=tid,
-                        center_point=(cx, cy),
-                        label=display_label,
-                        frame_idx=frame_id,
-                        timestamp=ts_now
-                    )
-                    if new_alerts:
-                        geofence_alerts_log.extend(new_alerts)
+                    if display_label != "Unknown":
+                        cx = int((x1 + x2) / 2)
+                        cy = int((y1 + y2) / 2)
+                        new_alerts = geofence_mgr.update_track(
+                            track_id=tid,
+                            center_point=(cx, cy),
+                            label=display_label,
+                            frame_idx=frame_id,
+                            timestamp=ts_now
+                        )
+                        if new_alerts:
+                            geofence_alerts_log.extend(new_alerts)
 
                     # Active breach check for this track
                     active_breaches = geofence_mgr.get_active_breaches().get(tid, [])
@@ -1262,7 +1335,11 @@ elif mode == "LIVE CAMERA":
         show_conf   = st.checkbox("SHOW CONFIDENCE",  value=True)
         show_corner = st.checkbox("CORNER BRACKETS",  value=True)
         show_trail  = st.checkbox("MOTION TRAILS",    value=True)
-        show_zones  = st.checkbox("RESTRICTED ZONES", value=True)
+        show_zones  = st.checkbox(
+            "RESTRICTED AIRSPACE ZONES",
+            value=False,
+            help="Enable restricted airspace geofence overlay (calibrated for aerial surveillance footage). Keep disabled for indoor webcam feeds."
+        )
         save_frames = st.checkbox("SAVE DETECTIONS",  value=False)
 
     with col_feed:
@@ -1311,24 +1388,36 @@ elif mode == "LIVE CAMERA":
                     if results.boxes is not None and len(results.boxes) > 0:
                         boxes = results.boxes.xyxy.cpu().numpy()
                         det_confs = results.boxes.conf.cpu().numpy() if results.boxes.conf is not None else [1.0] * len(boxes)
+                        det_classes = results.boxes.cls.int().cpu().tolist() if results.boxes.cls is not None else [0] * len(boxes)
                         track_ids = results.boxes.id.int().cpu().tolist() if results.boxes.id is not None else list(range(1, len(boxes) + 1))
 
-                        for box, d_conf, tid in zip(boxes, det_confs, track_ids):
+                        for box, d_conf, cls_id, tid in zip(boxes, det_confs, det_classes, track_ids):
+                            # Aircraft-only filter: strictly verify class is aircraft
+                            cls_name = detector.names.get(cls_id, "").lower()
+                            if cls_name not in ["aircraft", "airplane"] and cls_id != 0:
+                                continue
+                            if float(d_conf) < conf_thresh:
+                                continue
+
                             x1, y1, x2, y2 = map(int, box)
                             x1, y1 = max(0, x1), max(0, y1)
                             x2, y2 = min(frame.shape[1] - 1, x2), min(frame.shape[0] - 1, y2)
                             crop = frame[y1:y2, x1:x2]
-                            if crop.size == 0:
+                            if crop.size == 0 or crop.shape[0] < 12 or crop.shape[1] < 12:
                                 continue
 
-                            label, conf = classify_crop(crop, classifier)
+                            label, conf = classify_crop(crop, classifier, min_conf=max(conf_thresh, 0.40))
+                            if label == "Unknown":
+                                # Reject uncertain or non-aircraft classification
+                                continue
+
                             track_state = tracker.update_track(
                                 tid, (x1, y1, x2, y2), label, conf, float(d_conf), frame_count
                             )
                             track_specs = get_aircraft_specs(track_state.smooth_label)
 
-                            # Geofencing entry evaluation
-                            if show_zones:
+                            # Geofencing entry evaluation: ONLY for valid detected aircraft tracks when zones are enabled
+                            if show_zones and track_state.smooth_label != "Unknown":
                                 cx = int((x1 + x2) / 2)
                                 cy = int((y1 + y2) / 2)
                                 geofence_mgr.update_track(
@@ -1408,6 +1497,12 @@ elif mode == "LIVE CAMERA":
                     cv2.putText(frame, f"AIRD · {ts} · F:{frame_count:04d} · TRACKS:{tracker.total_unique_tracks:02d} · ALERTS:{alert_count:02d}",
                                 (10, 20), cv2.FONT_HERSHEY_SIMPLEX,
                                 0.42, (180, 160, 80), 1, cv2.LINE_AA)
+
+                    if not labels_frame:
+                        H_frame = frame.shape[0]
+                        cv2.putText(frame, "STANDBY · NO AIRCRAFT DETECTED",
+                                    (10, H_frame - 16), cv2.FONT_HERSHEY_SIMPLEX,
+                                    0.45, (100, 140, 90), 1, cv2.LINE_AA)
 
                     FRAME_WINDOW.image(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
 
